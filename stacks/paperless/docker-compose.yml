@@ -1,0 +1,43 @@
+# paperless-ngx: document archive with OCR
+# First user: docker compose run --rm webserver createsuperuser
+name: paperless
+services:
+  broker:
+    image: docker.io/valkey/valkey:9-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+  db:
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    labels:                                   # update watcher: don't suggest a new major (19); report digest updates of 18
+      wud.tag.include: "^18$$"
+      wud.watch.digest: "true"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    env_file: .env                            # POSTGRES_PASSWORD (DB is not published, internal network only)
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
+    restart: unless-stopped
+    depends_on: [db, broker]
+    ports:
+      - "${TS_IP}:8000:8000"
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media        # the documents themselves
+      - ./export:/usr/src/paperless/export
+      - ./consume:/usr/src/paperless/consume  # drop a file here → imported automatically
+    env_file: .env                            # secret key, OCR languages, DB password
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_CSRF_TRUSTED_ORIGINS: https://paperless.${DOMAIN}
+volumes:
+  data:
+  media:
+  pgdata:
+  redisdata:

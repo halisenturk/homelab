@@ -1,0 +1,32 @@
+# upload-page: tiny phone → server video upload page. The only stack in this repository that is open to the internet
+# (Tailscale Funnel → 127.0.0.1:8790), so it is the most locked-down container.
+# Why a container: it used to be a systemd user service; a bug in it would have exposed the whole home folder
+# (.ssh, .env files, backups). systemd's ProtectHome did not work for user services. Here it sees two folders only.
+# Expose: tailscale funnel --bg --https=8443 8790
+name: upload-page
+services:
+  upload-page:
+    image: python:3.13-slim                     # standard library only, no extra packages
+    container_name: upload-page
+    restart: unless-stopped
+    user: "1000:1000"                           # uploaded files belong to the normal user
+    command: ["python3", "-u", "/app/server.py"]
+    environment:
+      HOST: 0.0.0.0                             # inside the container; only the 127.0.0.1 port below is published
+      TZ: Europe/Paris
+      PYTHONDONTWRITEBYTECODE: "1"
+    ports:
+      - "127.0.0.1:8790:8790"
+    volumes:
+      - ./app:/app:ro                           # code + page + access code, read-only
+      - ./incoming:/incoming                    # the only writable place
+    read_only: true                             # container root filesystem is read-only
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/', timeout=4)"]
+      interval: 60s
+      timeout: 6s

@@ -1,0 +1,19 @@
+# What to scrape and how often
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: node            # host: CPU, RAM, disk, network, temperatures (node-exporter on the host network)
+    static_configs:
+      - targets: ["<TS_IP>:9100"]   # replace with the server's tailnet IP
+        labels:
+          instance: homelab
+
+  - job_name: cadvisor        # per-container CPU/RAM/network (same Docker network, by name)
+    static_configs:
+      - targets: ["cadvisor:8080"]

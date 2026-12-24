@@ -1,0 +1,48 @@
+# Caddy reverse proxy running inside its own Tailscale node ("lab-gateway").
+# Why a separate node: port 443 on the server's own Tailscale IP is already used by a public Tailscale Funnel app.
+# Caddy gets its own tailnet IP, so it can own 443 there without conflicts.
+# Setup: cp .env.example .env → docker compose up -d --build
+#        → Tailscale admin: disable key expiry for lab-gateway
+#        → Cloudflare DNS: *.lab A <lab-gateway tailnet IP> (DNS only, not proxied)
+# Result: https://<service>.lab.example.com, valid HTTPS, reachable only from devices in the tailnet.
+name: caddy
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.106.6       # pinned version
+    container_name: caddy-tailscale
+    hostname: lab-gateway
+    restart: always
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_HOSTNAME: lab-gateway
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_DEBUG_FIREWALL_MODE: nftables          # Ubuntu 26.04 kernel has no legacy iptables tables → "router config failed" without this
+      TS_USERSPACE: "false"                     # real tailscale0 interface (kernel mode)
+      TS_ACCEPT_DNS: "false"                    # keep Docker DNS (needed for Caddy's ACME calls)
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    volumes:
+      - tailscale_state:/var/lib/tailscale      # node identity: losing it means a new auth key
+
+  caddy:
+    build: .
+    image: caddy-cloudflare:2.11.9
+    container_name: caddy
+    labels:
+      wud.watch: "false"                        # locally built image; the update watcher would look for it on Docker Hub and fail daily
+    restart: always
+    network_mode: service:tailscale             # share the Tailscale container's network → Caddy listens on lab-gateway's IP
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                        # certificates + ACME account
+      - caddy_config:/config
+    depends_on:
+      - tailscale
+
+volumes:
+  tailscale_state:
+  caddy_data:
+  caddy_config:

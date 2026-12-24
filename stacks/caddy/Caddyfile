@@ -1,0 +1,71 @@
+# Caddy: one door for every web UI. Name → right backend, with HTTPS.
+# Reachable only through Tailscale (Caddy runs on its own tailnet node, see docker-compose.yml).
+# After editing: docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+*.{$DOMAIN} {
+	# Wildcard certificate from Let's Encrypt, DNS-01 challenge through the Cloudflare API
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+		resolvers 1.1.1.1
+	}
+
+	# Backends listen on the server's tailnet IP; traffic goes lab-gateway → tailnet → server (ufw allows tailscale0)
+	@grafana host grafana.{$DOMAIN}
+	handle @grafana {
+		reverse_proxy {$TS_IP}:3002
+	}
+	@prometheus host prometheus.{$DOMAIN}
+	handle @prometheus {
+		reverse_proxy {$TS_IP}:9091
+	}
+	@kuma host kuma.{$DOMAIN}
+	handle @kuma {
+		reverse_proxy {$TS_IP}:3001
+	}
+	@dozzle host dozzle.{$DOMAIN}
+	handle @dozzle {
+		reverse_proxy {$TS_IP}:8080
+	}
+	@wud host wud.{$DOMAIN}
+	handle @wud {
+		reverse_proxy {$TS_IP}:3003
+	}
+	@syncthing host syncthing.{$DOMAIN}
+	handle @syncthing {
+		reverse_proxy {$TS_IP}:8384
+	}
+	@portainer host portainer.{$DOMAIN}
+	handle @portainer {
+		reverse_proxy https://{$TS_IP}:9443 {
+			transport http {
+				tls_insecure_skip_verify # Portainer's self-signed cert; traffic never leaves the tailnet
+			}
+		}
+	}
+
+	# These apps also needed a setting on their side (allowed hosts, CSRF origins, proxy hops)
+	@home host home.{$DOMAIN}
+	handle @home {
+		reverse_proxy {$TS_IP}:3010 # HOMEPAGE_ALLOWED_HOSTS
+	}
+	@n8n host n8n.{$DOMAIN}
+	handle @n8n {
+		reverse_proxy {$TS_IP}:5678 # N8N_HOST / WEBHOOK_URL / N8N_PROXY_HOPS
+	}
+	@paperless host paperless.{$DOMAIN}
+	handle @paperless {
+		reverse_proxy {$TS_IP}:8000 # PAPERLESS_CSRF_TRUSTED_ORIGINS
+	}
+	@cockpit host cockpit.{$DOMAIN}
+	handle @cockpit {
+		reverse_proxy https://{$TS_IP}:9090 { # /etc/cockpit/cockpit.conf → Origins
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+
+	handle {
+		respond "Unknown name (not in the Caddyfile)." 404
+	}
+}

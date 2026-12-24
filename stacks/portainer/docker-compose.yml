@@ -1,0 +1,16 @@
+# Portainer CE: Docker management UI (tailnet only)
+name: portainer
+services:
+  portainer:
+    image: portainer/portainer-ce:2.45.6
+    container_name: portainer
+    restart: always
+    ports:
+      - "${TS_IP}:9443:9443"
+    environment:
+      TRUSTED_ORIGINS: https://portainer.${DOMAIN}   # since 2.45.5 the container console refuses untrusted proxy origins
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+volumes:
+  portainer_data:

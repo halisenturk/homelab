@@ -1,0 +1,20 @@
+# Where alerts go: one Telegram chat (same bot as Uptime Kuma)
+# Token and chat id come from .env ($TELEGRAM_...); NO secrets in this file.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: Telegram
+    receivers:
+      - uid: telegram
+        type: telegram
+        settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+          chatid: "$TELEGRAM_CHAT_ID"         # quoted: keep it a string, not a number
+          disable_notification: false
+policies:
+  - orgId: 1
+    receiver: Telegram
+    group_by: ["alertname"]
+    group_wait: 30s          # batch alerts of the same kind that arrive together
+    group_interval: 5m
+    repeat_interval: 4h      # remind every 4 h while the problem lasts

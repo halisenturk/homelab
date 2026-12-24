@@ -1,0 +1,7 @@
+[Unit]
+Description=Telegram failure notification (%i)
+
+[Service]
+Type=oneshot
+ExecStart=%h/homelab/scripts/alerting/notify-failure.sh %i
+TimeoutStartSec=5min

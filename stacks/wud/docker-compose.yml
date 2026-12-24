@@ -1,0 +1,22 @@
+# What's Up Docker: finds new image versions → one Telegram message per day.
+# It NEVER updates anything (no Docker trigger defined). Updates are a monthly manual routine (scripts/update-check.sh).
+name: wud
+services:
+  wud:
+    image: getwud/wud:9.11.0
+    container_name: wud
+    restart: always
+    env_file: .env                              # admin password, Telegram bot token + chat id
+    environment:
+      TZ: Europe/Paris
+      WUD_WATCHER_LOCAL_CRON: "0 9 * * *"       # once a day at 09:00 (default is hourly)
+      WUD_TRIGGER_TELEGRAM_LAB_MODE: batch      # all news in ONE message
+      WUD_TRIGGER_TELEGRAM_LAB_ONCE: "true"     # tell once per version
+      WUD_TRIGGER_TELEGRAM_LAB_THRESHOLD: all
+    ports:
+      - "${TS_IP}:3003:3000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - wud_data:/store
+volumes:
+  wud_data:

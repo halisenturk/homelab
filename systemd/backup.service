@@ -1,0 +1,8 @@
+[Unit]
+Description=Nightly backup (local → B2 + backup disk)
+After=docker.service
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/homelab/scripts/backup/backup-all.sh

@@ -1,0 +1,196 @@
+# Grafana alert rules as code. Each rule: A = PromQL query, C = threshold. 'for' = alert only if it stays above for this long.
+apiVersion: 1
+groups:
+- orgId: 1
+  name: homelab-basics
+  folder: Homelab
+  interval: 1m
+  rules:
+  - uid: disk-dolu
+    title: Disk 85% full
+    condition: C
+    for: 15m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      server: homelab
+    annotations:
+      summary: 'Root disk {{ humanize $values.A.Value }}% full. Clean up: docker system df, old local backups'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: 100 - node_filesystem_avail_bytes{mountpoint="/",fstype!="rootfs"} * 100 / node_filesystem_size_bytes{mountpoint="/",fstype!="rootfs"}
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 85
+  - uid: ram-yuksek
+    title: RAM 90% used
+    condition: C
+    for: 15m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      server: homelab
+    annotations:
+      summary: 'RAM {{ humanize $values.A.Value }}% used. Check the cAdvisor dashboard (which container?)'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 90
+  - uid: cpu-sicak
+    title: CPU above 90°C
+    condition: C
+    for: 10m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      server: homelab
+    annotations:
+      summary: CPU at {{ humanize $values.A.Value }}°C for 10 min. Check fan, dust, load (limit 100°C).
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: max(node_hwmon_temp_celsius{chip="platform_coretemp_0"})
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 90
+  - uid: nvme-sicak
+    title: NVMe disk above 70°C
+    condition: C
+    for: 10m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      server: homelab
+    annotations:
+      summary: NVMe disk at {{ humanize $values.A.Value }}°C (critical: 82°C).
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: max(node_hwmon_temp_celsius{chip="nvme_nvme0"})
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 70
+  - uid: hedef-dustu
+    title: Prometheus target down
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      server: homelab
+    annotations:
+      summary: '{{ humanize $values.A.Value }} scrape target(s) not answering for 5 min. See Prometheus → Status → Targets.'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: count(up == 0) or vector(0)
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+  # Why: a single stuck grep once pushed the CPU to 98°C for a day. On 12 cores one stuck process = ~8% extra load; normal is 4-5%.
+  # So the threshold is low (8%) and the duration long (45 min). Back-tested on 10 days of data: catches that incident, no false alarms.
+  - uid: cpu-uzun-yuksek
+    title: CPU high for 45 min
+    condition: C
+    for: 45m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      server: homelab
+    annotations:
+      summary: 'CPU at {{ humanize $values.A.Value }}% for 45 min (normal: 4-5%). Maybe a stuck process: ps -eo pid,etime,pcpu,args --sort=-pcpu | head'
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[10m])))
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 8

@@ -1,0 +1,88 @@
+# Monitoring stack: Prometheus + Grafana + node-exporter + cAdvisor
+# Setup: cp .env.example .env → ufw rule (bottom of this file) → docker compose up -d
+#
+# Flow:  node-exporter (host metrics)        ┐
+#        cAdvisor (per-container metrics)     ├─→ Prometheus scrapes every 30 s, keeps 30 days ─→ Grafana dashboards + alerts → Telegram
+#        Prometheus itself                    ┘
+name: monitoring
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: prometheus
+    restart: always
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d       # drop metrics older than 30 days
+      - --storage.tsdb.retention.size=10GB      # ...or above 10 GB, whichever comes first
+    ports:
+      - "${TS_IP}:9091:9090"                    # 9090 is taken by Cockpit; bound to the tailnet IP only
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: grafana
+    restart: always
+    env_file: .env
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.${DOMAIN}   # links inside alert messages use this address
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "${TS_IP}:3002:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro    # data source, contact point and alert rules as code
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro    # dashboards (JSON; community "Node Exporter Full" + cAdvisor)
+    depends_on:
+      - prometheus
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    container_name: node-exporter
+    restart: always
+    network_mode: host                          # must see the real network interfaces
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=${TS_IP}:9100      # tailnet IP only (net.ipv4.ip_nonlocal_bind=1 lets it bind at boot before Tailscale is up)
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/snap/.+)($|/)
+    volumes:
+      - /:/host:ro,rslave                       # whole disk READ-ONLY
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    container_name: cadvisor
+    restart: always
+    privileged: true                            # needed to read container cgroup metrics
+    devices:
+      - /dev/kmsg
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s             # default is 1 s: wasted CPU for a 30 s scrape
+      - --disable_metrics=percpu,sched,tcp,udp,referenced_memory,cpu_topology,resctrl,hugetlb
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    # No published port: Prometheus reaches it on the internal network (cadvisor:8080).
+
+networks:
+  default:                                      # FIXED bridge name + subnet: the ufw rule below depends on it
+    driver_opts:
+      com.docker.network.bridge.name: br-monitor
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
+# ufw (once): sudo ufw allow in on br-monitor from 172.31.0.0/24 to <TS_IP> port 9100 proto tcp comment 'Prometheus -> node-exporter'
+
+volumes:
+  prometheus_data:
+  grafana_data:

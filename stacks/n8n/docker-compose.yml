@@ -1,0 +1,19 @@
+# n8n: workflow automation, behind Caddy (HTTPS, tailnet only)
+name: n8n
+services:
+  n8n:
+    image: n8nio/n8n:3.7.5
+    container_name: n8n_automation
+    restart: always
+    ports:
+      - "${TS_IP}:5678:5678"
+    environment:
+      - N8N_HOST=n8n.${DOMAIN}
+      - N8N_PROTOCOL=https
+      - N8N_PROXY_HOPS=1                      # one reverse proxy in front: take the client IP from X-Forwarded-For
+      - NODE_ENV=production
+      - WEBHOOK_URL=https://n8n.${DOMAIN}/
+    volumes:
+      - n8n_data:/home/node/.n8n              # workflows + encrypted credentials + the encryption key (backed up nightly)
+volumes:
+  n8n_data:

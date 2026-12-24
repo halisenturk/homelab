@@ -1,0 +1,20 @@
+# Dozzle: live log viewer + search for all containers. Stores nothing → nothing to back up.
+name: dozzle
+services:
+  dozzle:
+    image: amir20/dozzle:v11.6.5
+    container_name: dozzle
+    restart: always
+    ports:
+      - "${TS_IP}:8080:8080"
+    volumes:
+      # ":ro" stops file writes but does NOT restrict the Docker API → that's why it is tailnet-only.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      DOZZLE_NO_ANALYTICS: "true"
+      # DOZZLE_ENABLE_ACTIONS stays off: no start/stop buttons, read-only
+    healthcheck:
+      test: ["CMD", "/dozzle", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
