@@ -1,5 +1,5 @@
 # What's Up Docker: finds new image versions → one Telegram message per day.
-# It NEVER updates anything (no Docker trigger defined). Updates are a monthly manual routine (scripts/update-check.sh).
+# It NEVER updates anything (no Docker trigger defined). Updates are a monthly manual routine (scripts/maintenance/server-care.sh).
 name: wud
 services:
   wud:

@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly server report (changes nothing)
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+# Exit code 1 = the report found a problem, and has already sent its own message
+SuccessExitStatus=1
+ExecStart=/usr/local/sbin/server-care report --notify

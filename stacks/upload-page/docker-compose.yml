@@ -2,6 +2,8 @@
 # (Tailscale Funnel → 127.0.0.1:8790), so it is the most locked-down container.
 # Why a container: it used to be a systemd user service; a bug in it would have exposed the whole home folder
 # (.ssh, .env files, backups). systemd's ProtectHome did not work for user services. Here it sees two folders only.
+# First: head -c 18 /dev/urandom | base64 > code.txt && chmod 600 code.txt && mkdir -p incoming   (the code never goes into Git)
+# Test:   python3 test_upload.py   (temporary folder and port, does not touch the running page)
 # Expose: tailscale funnel --bg --https=8443 8790
 name: upload-page
 services:
@@ -18,7 +20,8 @@ services:
     ports:
       - "127.0.0.1:8790:8790"
     volumes:
-      - ./app:/app:ro                           # code + page + access code, read-only
+      - ./app:/app:ro                           # code + page, read-only
+      - ./code.txt:/run/code.txt:ro             # the access code
       - ./incoming:/incoming                    # the only writable place
     read_only: true                             # container root filesystem is read-only
     tmpfs: [/tmp]

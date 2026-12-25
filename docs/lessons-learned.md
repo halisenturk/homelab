@@ -64,7 +64,21 @@ backups included.
 **Fix:** read-only by default, sensitive files hidden, and one separate share for the single folder that needs writing.
 **Takeaway:** a convenient share is also a convenient road.
 
-## 11. Small ones
+## 11. One small error could have cancelled the whole night
+**What:** the backup script started with `set -e`: stop at the first error. A review asked what happens on a night when one container is stopped.
+Answer: that step fails, the script stops, and *no* copy leaves the house, although everything else was healthy.
+**Fix:** each step runs even if another one failed. The error is remembered, and the job still ends with a failure, so the alert goes out.
+**Takeaway:** `set -e` is right when each step needs the one before. Independent steps have to fail independently.
+
+## 12. An update without a way back
+**What:** the monthly routine knew how to go forward only. This server uses ext4, which has no snapshots, and a package mirror keeps only the newest
+version: after a bad update there was nothing to return to.
+**Fix:** [`server-care`](../scripts/maintenance/server-care.sh) saves the old packages before it installs the new ones, and compares every service before and after.
+Building it in a virtual machine showed things no review had: while systemd updates itself it does not answer for a moment, and a script that
+reads silence as "finished" stops watching too early.
+**Takeaway:** write the way back before the way forward, and test both where breaking is free.
+
+## 13. Small ones
 - **Containers can't reach the host's own `*.ts.net` name** (since Tailscale 1.106): Uptime Kuma now uses public DNS and checks public apps the way a visitor reaches them.
 - **A daemon using CPU while idle:** the accounts service kept looking for a deleted user's cache file. The file was moved aside, CPU went to 0.
 - **A form that refused its own site:** behind the reverse proxy, Paperless showed its login page but rejected the password. Its protection against

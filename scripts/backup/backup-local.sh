@@ -5,7 +5,11 @@
 # Takes:   Docker volumes (.tar.gz) · PostgreSQL dump · n8n workflows as readable JSON · systemd units, crontab,
 #          libvirt VM/network XML · own apps (code + .env + SQLite data) · notes vault · selected /etc files
 # Skips:   things that can be rebuilt (.venv, node_modules, dist), VM disks, big media (→ backup-disk.sh)
-set -euo pipefail
+# If one step fails (say, a stopped container) the others STILL run; the script exits non-zero at the end.
+# (It used to have `set -e`: one failure cancelled the whole night, the off-site and the disk copy included.)
+set -Euo pipefail
+FAIL=0
+trap 'FAIL=1; printf "[%s] ERROR (line %s): %s\n" "$(date +%T)" "$LINENO" "${BASH_COMMAND:0:120}"' ERR
 
 TARGET="${1:-$HOME/backups/$(date +%F)}"
 HELPER_IMAGE="valkey/valkey:9-alpine"      # small image that is already pulled and has tar
@@ -14,6 +18,10 @@ APPS=(app-one app-two app-three)          # folders under $HOME with your own pr
 SQLITE_DBS=("$HOME/app-one/data/app.db" "$HOME/app-two/data/jobs.db")
 
 log() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
+# tar exit 1 = "a file changed while it was read" (the archive is valid, tomorrow's copy has the new version) → warning. 2 = real error.
+tar() { local k=0; command tar "$@" || k=$?; [ "$k" != 1 ] || { log "WARNING: a file changed during the backup" >&2; k=0; }; return "$k"; }
+# Print the paths that exist and name the ones that don't, so that nothing goes missing in silence
+existing() { local x; for x in "$@"; do if [ -e "$x" ]; then echo "$x"; else log "WARNING: missing, skipped: $x" >&2; fi; done; }
 mkdir -p "$TARGET"; chmod 700 "$TARGET"
 log "Target: $TARGET"
 
@@ -67,16 +75,24 @@ done
 #    With .tar.gz, one edited note would change the whole file.
 log "notes vault, /etc settings"
 tar cf "$TARGET/notes-vault.tar" --sort=name -C "$HOME" notes-vault
-( ls -d /etc/samba/smb.conf /etc/ssh/sshd_config /etc/ssh/sshd_config.d /etc/sysctl.d /etc/docker/daemon.json \
-    /etc/default/ufw /etc/fstab /etc/apt/sources.list.d /etc/smartd.conf 2>/dev/null || true ) \
+( existing /etc/samba/smb.conf /etc/ssh/sshd_config /etc/ssh/sshd_config.d /etc/sysctl.d /etc/docker/daemon.json \
+    /etc/default/ufw /etc/fstab /etc/apt/sources.list.d /etc/smartd.conf ) \
   | tar czf "$TARGET/etc.tar.gz" -C / -T - 2>/dev/null
 
 # 7) Verify: every archive must open
 log "verify"
-FAIL=0
 for f in "$TARGET"/*.tar.gz "$TARGET"/apps/*.tar.gz; do tar tzf "$f" >/dev/null 2>&1 || { log "BROKEN: $f"; FAIL=1; }; done
 tar tf "$TARGET/notes-vault.tar" >/dev/null 2>&1 || { log "BROKEN: notes-vault.tar"; FAIL=1; }
-[ -s "$TARGET/paperless-db.dump" ] || { log "BROKEN: empty database dump"; FAIL=1; }
+docker exec -i paperless-db-1 pg_restore -l < "$TARGET/paperless-db.dump" >/dev/null 2>&1 || { log "BROKEN: paperless-db.dump"; FAIL=1; }
+# n8n and Uptime Kuma keep their SQLite file open while it is copied: does the copy really open?
+SCRATCH=$(mktemp -d)
+for v in n8n_data:database.sqlite uptime-kuma_data:kuma.db; do
+  mkdir "$SCRATCH/${v%%:*}"
+  command tar xzf "$TARGET/vol-${v%%:*}.tar.gz" -C "$SCRATCH/${v%%:*}" --wildcards "./${v##*:}*" 2>/dev/null &&
+    python3 -I -c 'import sqlite3,sys; sys.exit(sqlite3.connect(sys.argv[1]).execute("pragma integrity_check").fetchone()[0] != "ok")' "$SCRATCH/${v%%:*}/${v##*:}" 2>/dev/null ||
+    { log "BROKEN: ${v##*:} (vol-${v%%:*}.tar.gz)"; FAIL=1; }
+done
+rm -rf "$SCRATCH"
 chmod -R go-rwx "$TARGET"
 log "Done: $(du -sh "$TARGET" | cut -f1)  fail=$FAIL"
 

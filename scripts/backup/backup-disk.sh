@@ -17,7 +17,9 @@ mountpoint -q "$DISK" || { log "ERROR: $DISK is not mounted"; exit 1; }
 LATEST=$(ls -1d "$HOME"/backups/20??-??-?? 2>/dev/null | sort | tail -1)
 [ -n "$LATEST" ] || { log "ERROR: no local backup"; exit 1; }
 mkdir -p "$DISK/restic" "$HOME/.cache/restic-disk"; chmod 700 "$DISK/restic"
-EXTRA=(); [ "${1:-}" != restore ] || { mkdir -p "$OUT"; EXTRA=(-v "$OUT":/out); }
+EXTRA=()   # optional folders: checked first, otherwise Docker would create the missing ones, empty and owned by root
+for d in media incoming-videos; do if [ -d "$HOME/$d" ]; then EXTRA+=(-v "$HOME/$d":"/src/$d":ro); fi; done
+[ "${1:-}" != restore ] || { mkdir -p "$OUT"; EXTRA+=(-v "$OUT":/out); }
 
 restic() {
   docker run --rm --network none --user "$(id -u):$(id -g)" --env-file "$CONF" -e RESTIC_REPOSITORY=/repo --hostname homelab \

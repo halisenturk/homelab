@@ -1,0 +1,59 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Send videos">
+<title>Send videos</title>
+<style>
+body{font-family:-apple-system,sans-serif;margin:0;padding:24px;background:#111;color:#fff;text-align:center}
+h1{font-size:26px}.btn{display:block;width:100%;box-sizing:border-box;padding:30px 10px;font-size:24px;border:0;border-radius:18px;background:#25d366;color:#000;font-weight:700;margin:20px 0}
+.btn.off{opacity:.35;pointer-events:none}
+#code{width:100%;box-sizing:border-box;padding:18px;font-size:22px;border-radius:12px;border:0}
+#list{text-align:left;font-size:16px}.d{margin:10px 0;padding:10px;background:#222;border-radius:10px;word-break:break-all}
+.bar{height:8px;background:#444;border-radius:4px;margin-top:6px}.bar i{display:block;height:8px;background:#25d366;border-radius:4px;width:0}
+#summary{font-size:21px;margin:14px 0}[hidden]{display:none!important}
+</style></head><body>
+<h1>Send videos and photos</h1>
+<div id="login" hidden><p>Access code:</p><input id="code" autocomplete="off" autocapitalize="off"><button class="btn" id="next">Continue</button></div>
+<div id="main" hidden>
+<label class="btn" id="pick">Choose and send<input id="f" type="file" multiple accept="image/*,video/*" hidden></label>
+<div id="summary"></div><button class="btn" id="retry" hidden>Try the rest again</button>
+<p>Keep this page open until it is finished.</p><div id="list"></div></div>
+<script>
+const $=i=>document.getElementById(i),PIECE=8*1048576,wait=ms=>new Promise(r=>setTimeout(r,ms));
+let code="",jobs=[],running=false;
+function readCode(){try{return localStorage.code||""}catch(_){return ""}}
+function saveCode(k){code=k;try{localStorage.code=k}catch(_){}history.replaceState(null,"","#"+k)}
+function show(){$("login").hidden=!!code;$("main").hidden=!code}
+const k0=decodeURIComponent(location.hash.slice(1))||readCode();if(k0)saveCode(k0);show();
+$("next").onclick=()=>{const k=$("code").value.trim();if(k){saveCode(k);show()}};
+function wrongCode(){code="";try{localStorage.removeItem("code")}catch(_){}history.replaceState(null,"",location.pathname);show();alert("Wrong code")}
+function request(method,url,body,progress){return new Promise((ok,fail)=>{const x=new XMLHttpRequest();x.open(method,url);x.timeout=180000;
+x.setRequestHeader("X-Code",code);if(progress)x.upload.onprogress=e=>progress(e.loaded);
+x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(_){}ok({s:x.status,j})};x.onerror=x.ontimeout=x.onabort=()=>fail(new Error("network"));x.send(body||null)})}
+function newId(){const a=new Uint8Array(16);crypto.getRandomValues(a);return [...a].map(b=>b.toString(16).padStart(2,"0")).join("")}
+async function send(job){const f=job.f,q="?id="+job.id+"&size="+f.size+"&name="+encodeURIComponent(f.name);
+const bar=n=>job.el.querySelector("i").style.width=Math.min(100,n/f.size*100)+"%";let of=null,tries=0;
+while(tries<8){try{
+if(of===null){const d=await request("GET","/state"+q);if(d.s==403)return "code";if(d.s!=200)throw 0;if(d.j.done){bar(f.size);return d.j.duplicate?"duplicate":"ok"}of=d.j.offset}
+const r=await request("POST","/piece"+q+"&offset="+of,f.slice(of,of+PIECE),n=>bar(of+n));
+if(r.s==403)return "code";if(r.s==507)return "full";
+if(r.s==200&&r.j.done){bar(f.size);return r.j.duplicate?"duplicate":"ok"}
+if(r.s==409){of=r.j.offset;tries++;continue}
+if(r.s!=200)throw 0;of=r.j.offset;tries=0}
+catch(_){tries++;of=null;await wait(Math.min(1000*2**tries,15000))}}
+return "error"}
+let wakeLock=null;async function keepAwake(){try{wakeLock=await navigator.wakeLock.request("screen")}catch(_){}}
+document.addEventListener("visibilitychange",()=>{if(running&&!document.hidden)keepAwake()});
+async function work(){if(running)return;running=true;$("pick").classList.add("off");$("retry").hidden=true;keepAwake();
+const im={ok:"✅ ",duplicate:"☑️ Already here: ",error:"❌ ",full:"❌ "};let full=false;
+for(let i=0;i<jobs.length;i++){const job=jobs[i];if(job.s=="ok"||job.s=="duplicate")continue;
+$("summary").textContent="Sending: "+(i+1)+" / "+jobs.length;job.el.querySelector("span").textContent="⏫ ";
+job.s=job.f.size?await send(job):"error";if(job.s=="code"){wrongCode();break}
+job.el.querySelector("span").textContent=im[job.s];if(job.s=="full"){full=true;break}}
+const sent=jobs.filter(x=>x.s=="ok"||x.s=="duplicate").length;running=false;$("pick").classList.remove("off");if(wakeLock)wakeLock.release().catch(()=>{});
+$("retry").hidden=sent==jobs.length;
+$("summary").textContent=sent==jobs.length?"✅ Everything arrived ("+sent+" files). You can close this page.":full?"⚠️ No space left on the server.":"⚠️ "+sent+" / "+jobs.length+" sent."}
+$("retry").onclick=work;
+$("f").onchange=e=>{const fl=[...e.target.files];if(!fl.length)return;$("list").replaceChildren();
+jobs=fl.map(f=>{const el=document.createElement("div");el.className="d";el.innerHTML="<span>⏳ </span><b></b><div class=bar><i></i></div>";
+el.querySelector("b").textContent=f.name+" ("+(f.size/1048576).toFixed(1)+" MB)";$("list").appendChild(el);return{f,el,id:newId(),s:""}});e.target.value="";work()};
+</script></body></html>

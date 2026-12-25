@@ -37,5 +37,8 @@ It did not start like that. The first version ran as a plain service that could 
 Nothing happened, but an audit asked the question, and the next day it moved into a container.
 *For something open to the world, ask "what do I lose if it breaks?", not "is it solid?".*
 
+The [code of the page](../stacks/upload-page/app/server.py) is one Python file without dependencies, with [tests](../stacks/upload-page/test_upload.py) for the cases that
+hurt: a piece sent twice, a server that stops at the worst moment, the same video under another name, a wrong code, a file name that tries to leave its folder.
+
 Two checks watch it: Docker asks the page itself, Uptime Kuma takes the public road the phone takes. When they disagree, I know whether the
 page or the road is broken.
